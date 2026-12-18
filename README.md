@@ -1,3 +1,9 @@
 # Daily Sales Summary - Srinagar HQ
 
 Drop the day's CombinedSalesData file to get the team message, distributor summary, salesman targets and a day-by-day record. Everything runs in the browser; files are never uploaded.
+
+## YTD comparisons
+
+The **YTD Compare** tab compares 2027 daily exports with the comparable dates in a consolidated 2026 workbook. Select the 2026 workbook once, then add each 2027 daily workbook; days are merged by bill date, so reprocessing a date replaces that date instead of double-counting it. The comparison includes CLP sales by distributor and total, cumulative YTD trend, TLSD, ECO, bill cut, and the 20 largest brand gains and declines by CLP with distributor breakdowns. The TLSD/ECO/bill-cut panel also includes the exact brand filter `TLsd eco billcut` (case-insensitive).
+
+The 2026 workbook and all 2027 daily data stay in this browser's local storage and are not sent to the repository or cloud storage. Re-select the 2026 workbook if you use another browser/device or clear site data. The supplied 2026 data ends on 28 November, so comparisons beyond that date are limited to the last comparable date until the missing 2026 data is added.

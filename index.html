@@ -16,6 +16,7 @@
   <nav>
     <button class="tab active" data-view="today">Today</button>
     <button class="tab" data-view="month">Month</button>
+    <button class="tab" data-view="compare">YTD Compare</button>
     <button class="tab" data-view="settings">Settings</button>
   </nav>
   <div class="status" id="status"><span class="dot"></span><span id="statusText">Getting ready…</span></div>
@@ -105,6 +106,53 @@
       <div class="card">
         <h2>Day by day <span class="muted small">(sale billed)</span></h2>
         <div id="dayBars"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- YEAR-TO-DATE COMPARISON -->
+  <section id="view-compare" class="view hidden">
+    <div class="card">
+      <h2>Year-to-date comparison</h2>
+      <p class="muted">Choose the consolidated 2026 workbook once, then add each 2027 daily export. Files are processed and saved only in this browser.</p>
+      <div class="ytd-upload">
+        <label class="field">2026 baseline workbook <input type="file" id="ytdBaselineFile" accept=".xlsx"></label>
+        <div id="ytdBaselineStatus" class="muted small">No 2026 baseline selected.</div>
+        <label class="field">2027 daily workbook(s) <input type="file" id="ytdDailyFiles" accept=".xlsx" multiple></label>
+        <div id="ytdCurrentStatus" class="muted small">No 2027 daily data saved.</div>
+      </div>
+      <div id="ytdError" class="error hidden"></div>
+      <div id="ytdNotice" class="note hidden"></div>
+      <div class="bar">
+        <label>Compare through <select id="ytdDate"></select></label>
+      </div>
+    </div>
+    <div id="ytdResult" class="hidden">
+      <div class="card">
+        <h2>YTD sales by distributor</h2>
+        <div class="scroll"><table id="ytdSalesTable" class="tbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>Cumulative YTD sales trend</h2>
+        <div class="scroll"><table id="ytdTrendTable" class="tbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>TLSD, ECO and bill cut</h2>
+        <div class="scroll"><table id="ytdActivityTable" class="tbl"></table></div>
+        <p class="muted small">TLSD = sales lines; ECO = unique outlets per distributor; bill cut = PSR-days with at least the bill-cut threshold set in Settings. Distributor totals are summed, following the existing dashboard rules.</p>
+      </div>
+      <div class="card">
+        <h2>TLSD, ECO and bill cut · brand “TLsd eco billcut”</h2>
+        <div class="scroll"><table id="ytdFocusTable" class="tbl"></table></div>
+        <p class="muted small">All three measures use rows whose Brand matches “TLsd eco billcut” (case-insensitive). Brand bill cut counts PSR-days with at least the configured threshold of distinct outlets billed for this brand.</p>
+      </div>
+      <div class="card">
+        <h2>Top 20 brand growth</h2>
+        <div class="scroll"><table id="ytdGrowthTable" class="tbl ytd-brands"></table></div>
+      </div>
+      <div class="card">
+        <h2>Top 20 brand decline</h2>
+        <div class="scroll"><table id="ytdDeclineTable" class="tbl ytd-brands"></table></div>
       </div>
     </div>
   </section>

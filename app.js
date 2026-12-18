@@ -6,6 +6,7 @@
 const VER = "12";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py", "brands.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
+const YTD_KEY = "dss.ytd.compare.v1";
 const DEFAULT_DBB = {
   DBB1: { label: "Elseve 80ml shampoo", auto: "elseve80" },
   DBB2: { label: "Garnier UV 23g", auto: "uv23" },
@@ -29,6 +30,8 @@ const S = { py: null, ready: null, bytes: null, fileName: "", outBytes: null, re
 const STORE = {};
 for (const k of Object.values(KEY)) { try { const v = localStorage.getItem(k); if (v != null) STORE[k] = v; } catch {} }
 const load = (k, d) => { try { return JSON.parse(STORE[k] ?? "null") ?? d; } catch { return d; } };
+let YTD = (() => { try { return JSON.parse(localStorage.getItem(YTD_KEY)) || { baseline: null, current: { days: {} } }; }
+  catch { return { baseline: null, current: { days: {} } }; } })();
 const save = (k, v) => {
   STORE[k] = JSON.stringify(v);
   try { localStorage.setItem(k, STORE[k]); } catch {}
@@ -530,6 +533,212 @@ function renderMonth() {
   document.querySelectorAll(".copyOld").forEach((b) => b.onclick = () => copyText(rec[b.dataset.d].message, b));
 }
 
+// ---------------------------------------------------------------- YTD comparison (kept in this browser only; never synced to the private app DB)
+function saveYtd(data) {
+  try {
+    localStorage.setItem(YTD_KEY, JSON.stringify(data));
+    YTD = data;
+  } catch {
+    throw new Error("Browser storage is full or unavailable. Export or clear browser data before adding more days.");
+  }
+}
+function ytdExtras() {
+  const s = settingsFor("2027-01");
+  return { ...(s.layout || {}), ss: s.layout ? s.layout.ss : true };
+}
+function ytdError(message) {
+  $("ytdError").textContent = message;
+  $("ytdError").classList.remove("hidden");
+}
+function clearYtdError() { $("ytdError").classList.add("hidden"); }
+async function parseYtdWorkbook(file, path) {
+  await S.ready;
+  S.py.FS.writeFile(path, new Uint8Array(await file.arrayBuffer()));
+  try {
+    return pyCall("a = json.loads(ARGS)\njson.dumps(web_api.ytd_daily(a['path'], a['extras']))",
+      { path, extras: ytdExtras() });
+  } finally {
+    try { S.py.FS.unlink(path); } catch {}
+  }
+}
+async function takeYtdBaseline(file) {
+  if (!file) return;
+  clearYtdError();
+  $("ytdBaselineStatus").textContent = `Reading ${file.name} locally…`;
+  try {
+    const data = await parseYtdWorkbook(file, "/home/pyodide/ytd-baseline.xlsx");
+    if (!data.min_date.startsWith("2026-") || !data.max_date.startsWith("2026-"))
+      throw new Error("The baseline workbook must contain 2026 sales only.");
+    const next = { ...YTD, baseline: data };
+    saveYtd(next);
+    $("ytdBaselineStatus").textContent = `2026 baseline saved locally: ${data.min_date} to ${data.max_date}.`;
+    renderYtdCompare();
+  } catch (e) {
+    $("ytdBaselineStatus").textContent = YTD.baseline
+      ? `2026 baseline saved locally: ${YTD.baseline.min_date} to ${YTD.baseline.max_date}.`
+      : "No 2026 baseline selected.";
+    ytdError(`Could not process the 2026 baseline: ${e.message}`);
+  } finally { $("ytdBaselineFile").value = ""; }
+}
+async function takeYtdDaily(files) {
+  if (!files || !files.length) return;
+  clearYtdError();
+  $("ytdCurrentStatus").textContent = `Reading ${files.length} workbook${files.length === 1 ? "" : "s"} locally…`;
+  try {
+    const next = JSON.parse(JSON.stringify(YTD));
+    next.current = next.current || { days: {} };
+    next.current.days = next.current.days || {};
+    for (let i = 0; i < files.length; i++) {
+      const data = await parseYtdWorkbook(files[i], `/home/pyodide/ytd-current-${i}.xlsx`);
+      if (Object.keys(data.days).some((date) => !date.startsWith("2027-")))
+        throw new Error(`${files[i].name} contains dates outside 2027.`);
+      Object.assign(next.current.days, data.days);
+      next.current.partners = [...new Set([...(next.current.partners || []), ...(data.partners || [])])];
+    }
+    const dates = Object.keys(next.current.days).sort();
+    if (!dates.length) throw new Error("No 2027 sales dates found.");
+    next.current.min_date = dates[0];
+    next.current.max_date = dates[dates.length - 1];
+    saveYtd(next);
+    $("ytdCurrentStatus").textContent = `2027 data saved locally: ${dates.length} date${dates.length === 1 ? "" : "s"}, through ${dates[dates.length - 1]}.`;
+    renderYtdCompare(dates[dates.length - 1]);
+  } catch (e) {
+    $("ytdCurrentStatus").textContent = YTD.current && YTD.current.max_date
+      ? `2027 data saved locally through ${YTD.current.max_date}.` : "No 2027 daily data saved.";
+    ytdError(`Could not process the 2027 workbook(s): ${e.message}`);
+  } finally { $("ytdDailyFiles").value = ""; }
+}
+function ytdAggregate(dataset, year, endDate) {
+  const out = {};
+  for (const [date, byPartner] of Object.entries((dataset && dataset.days) || {})) {
+    if (!date.startsWith(`${year}-`) || date > endDate) continue;
+    for (const [partner, day] of Object.entries(byPartner)) {
+      const d = out[partner] || (out[partner] = {
+        sales: 0, tlsd: 0, outlets: new Set(), bill: 0, brands: {},
+        focus_tlsd: 0, focus_outlets: new Set(), focus_bill: 0,
+      });
+      d.sales += Number(day.sales || 0);
+      d.tlsd += Number(day.tlsd || 0);
+      d.bill += Number(day.bill || 0);
+      d.focus_tlsd += Number(day.focus_tlsd || 0);
+      d.focus_bill += Number(day.focus_bill || 0);
+      for (const outlet of day.outlets || []) d.outlets.add(outlet);
+      for (const outlet of day.focus_outlets || []) d.focus_outlets.add(outlet);
+      for (const [brand, value] of Object.entries(day.brands || {}))
+        d.brands[brand] = (d.brands[brand] || 0) + Number(value || 0);
+    }
+  }
+  for (const d of Object.values(out)) {
+    d.outlets = d.outlets.size;
+    d.focus_outlets = d.focus_outlets.size;
+  }
+  return out;
+}
+function metricValue(d, metric) {
+  if (!d) return 0;
+  return metric === "ECO" ? d.outlets : metric === "FOCUS_ECO" ? d.focus_outlets
+    : metric === "FOCUS_TLSD" ? d.focus_tlsd : metric === "FOCUS_BILL" ? d.focus_bill
+      : d[metric.toLowerCase()] || 0;
+}
+function metricTableHtml(previous, current, partners, totalLabel, metric) {
+  const fmt = metric === "Sales" ? inr : int;
+  const values = partners.map((p) => [p, metricValue(previous[p], metric), metricValue(current[p], metric)]);
+  values.push([`All ${partners.length} (${totalLabel})`,
+    values.reduce((n, r) => n + r[1], 0), values.reduce((n, r) => n + r[2], 0)]);
+  let html = `<tr><th>Distributor</th><th>2026 YTD</th><th>2027 YTD</th><th>Change</th><th>Change %</th></tr>`;
+  for (const [name, before, now] of values) {
+    const change = now - before, pct = before ? `${(change / Math.abs(before) * 100).toFixed(1)}%` : (now ? "New" : "—");
+    const cls = change > 0 ? "ytd-up" : change < 0 ? "ytd-down" : "ytd-flat";
+    html += `<tr${name.startsWith("All ") ? ' class="totrow"' : ""}><td class="dist">${esc(name)}</td>` +
+      `<td>${fmt(before)}</td><td>${fmt(now)}</td><td class="${cls}">${change > 0 ? "+" : ""}${fmt(change)}</td><td class="${cls}">${pct}</td></tr>`;
+  }
+  return html;
+}
+function monthlySalesTable(previous, current, priorEnd, currentEnd) {
+  const priorMonthEnd = priorEnd.slice(0, 7), currentMonthEnd = currentEnd.slice(0, 7);
+  const rows = [];
+  for (let month = 1; month <= Number(currentEnd.slice(5, 7)); month++) {
+    const mm = String(month).padStart(2, "0");
+    const currentCut = currentMonthEnd === `2027-${mm}` ? currentEnd : `2027-${mm}-31`;
+    const priorCut = priorMonthEnd === `2026-${mm}` ? priorEnd : `2026-${mm}-31`;
+    const curMonth = ytdAggregate(current, 2027, currentCut);
+    const prevMonth = ytdAggregate(previous, 2026, priorCut);
+    const curSales = Object.values(curMonth).reduce((n, d) => n + d.sales, 0);
+    const prevSales = Object.values(prevMonth).reduce((n, d) => n + d.sales, 0);
+    rows.push([`${monthName(`2027-${mm}`)}`, prevSales, curSales]);
+  }
+  return `<tr><th>Month</th><th>2026 YTD sales</th><th>2027 YTD sales</th><th>Change</th></tr>` +
+    rows.map(([month, before, now]) => `<tr><td class="left">${esc(month)}</td><td>${inr(before)}</td><td>${inr(now)}</td>` +
+      `<td class="${now >= before ? "ytd-up" : "ytd-down"}">${now > before ? "+" : ""}${inr(now - before)}</td></tr>`).join("");
+}
+function brandGrowthTable(previous, current, partners, totalLabel, descending) {
+  const brands = new Set();
+  for (const d of [...Object.values(previous), ...Object.values(current)])
+    for (const name of Object.keys(d.brands)) brands.add(name);
+  const rows = [...brands].map((brand) => {
+    const prev = partners.map((p) => previous[p]?.brands[brand] || 0);
+    const now = partners.map((p) => current[p]?.brands[brand] || 0);
+    return { brand, prev, now, delta: now.reduce((a, b) => a + b, 0) - prev.reduce((a, b) => a + b, 0) };
+  }).filter((r) => descending ? r.delta < 0 : r.delta > 0)
+    .sort((a, b) => descending ? a.delta - b.delta : b.delta - a.delta).slice(0, 20);
+  const columns = partners.flatMap((p) => [`${p} 2026`, `${p} 2027`, `${p} Δ`]);
+  let html = `<tr><th>Brand</th>${columns.map((x) => `<th>${esc(x)}</th>`).join("")}` +
+    `<th>All ${partners.length} (${esc(totalLabel)}) 2026</th><th>2027</th><th>Δ</th><th>Δ %</th></tr>`;
+  if (!rows.length) return html + `<tr><td colspan="${1 + columns.length + 4}" class="left">No ${descending ? "declining" : "growing"} brands in this period.</td></tr>`;
+  for (const r of rows) {
+    const before = r.prev.reduce((a, b) => a + b, 0), now = r.now.reduce((a, b) => a + b, 0);
+    const cls = r.delta > 0 ? "ytd-up" : "ytd-down";
+    const cells = partners.flatMap((_, i) => [inr(r.prev[i]), inr(r.now[i]), `${r.now[i] > r.prev[i] ? "+" : ""}${inr(r.now[i] - r.prev[i])}`]);
+    html += `<tr><td class="left">${esc(r.brand)}</td>${cells.map((v, i) => `<td${i % 3 === 2 ? ` class="${cls}"` : ""}>${v}</td>`).join("")}` +
+      `<td>${inr(before)}</td><td>${inr(now)}</td><td class="${cls}">${r.delta > 0 ? "+" : ""}${inr(r.delta)}</td>` +
+      `<td>${before ? `${(r.delta / Math.abs(before) * 100).toFixed(1)}%` : "New"}</td></tr>`;
+  }
+  return html;
+}
+function renderYtdCompare(chosen) {
+  const baseline = YTD.baseline, current = YTD.current;
+  $("ytdBaselineStatus").textContent = baseline ? `2026 baseline saved locally: ${baseline.min_date} to ${baseline.max_date}.` : "No 2026 baseline selected.";
+  const savedDates = Object.keys((current && current.days) || {}).sort();
+  $("ytdCurrentStatus").textContent = savedDates.length
+    ? `2027 data saved locally: ${savedDates.length} date${savedDates.length === 1 ? "" : "s"}, through ${savedDates[savedDates.length - 1]}.`
+    : "No 2027 daily data saved.";
+  if (!baseline || !savedDates.length) {
+    $("ytdResult").classList.add("hidden");
+    $("ytdNotice").classList.add("hidden");
+    return;
+  }
+  const dateSel = $("ytdDate"), selected = chosen || (savedDates.includes(dateSel.value) ? dateSel.value : savedDates[savedDates.length - 1]);
+  dateSel.innerHTML = savedDates.slice().reverse().map((d) => `<option value="${d}" ${d === selected ? "selected" : ""}>${dayLabel(d)} ${d.slice(0, 4)}</option>`).join("");
+  const requestedPriorEnd = `2026-${selected.slice(5)}`;
+  const priorEnd = requestedPriorEnd < baseline.max_date ? requestedPriorEnd : baseline.max_date;
+  const currentEnd = `2027-${priorEnd.slice(5)}`;
+  const previous = ytdAggregate(baseline, 2026, priorEnd);
+  const now = ytdAggregate(current, 2027, currentEnd);
+  const knownPartners = new Set([
+    ...(baseline.partners || []), ...((current && current.partners) || []),
+    ...Object.keys(previous), ...Object.keys(now),
+  ]);
+  const configured = Object.keys(general().codes || {}).filter((partner) => knownPartners.has(partner));
+  const partners = [...configured, ...[...knownPartners].filter((partner) => !configured.includes(partner)).sort()];
+  const totalLabel = general().total_label || "Total";
+  $("ytdSalesTable").innerHTML = metricTableHtml(previous, now, partners, totalLabel, "Sales");
+  $("ytdActivityTable").innerHTML = metricTableHtml(previous, now, partners, totalLabel, "TLSD") +
+    `<tr class="ytd-subhead"><th colspan="5">ECO</th></tr>` + metricTableHtml(previous, now, partners, totalLabel, "ECO") +
+    `<tr class="ytd-subhead"><th colspan="5">Bill cut</th></tr>` + metricTableHtml(previous, now, partners, totalLabel, "BILL");
+  $("ytdFocusTable").innerHTML = metricTableHtml(previous, now, partners, totalLabel, "FOCUS_TLSD") +
+    `<tr class="ytd-subhead"><th colspan="5">ECO</th></tr>` + metricTableHtml(previous, now, partners, totalLabel, "FOCUS_ECO") +
+    `<tr class="ytd-subhead"><th colspan="5">Bill cut</th></tr>` + metricTableHtml(previous, now, partners, totalLabel, "FOCUS_BILL");
+  $("ytdTrendTable").innerHTML = monthlySalesTable(baseline, current, priorEnd, currentEnd);
+  $("ytdGrowthTable").innerHTML = brandGrowthTable(previous, now, partners, totalLabel, false);
+  $("ytdDeclineTable").innerHTML = brandGrowthTable(previous, now, partners, totalLabel, true);
+  const partial = requestedPriorEnd > baseline.max_date
+    ? `The 2026 baseline ends ${baseline.max_date}; comparison is limited to ${currentEnd}. Upload the missing 2026 data for a complete YTD comparison.`
+    : `Comparing 1 Jan through ${currentEnd} against 1 Jan through ${priorEnd}.`;
+  $("ytdNotice").textContent = partial;
+  $("ytdNotice").classList.remove("hidden");
+  $("ytdResult").classList.remove("hidden");
+}
+
 function exportRecord() {
   const rec = record();
   const rows = Object.values(rec).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -840,6 +1049,7 @@ function show(view) {
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + view));
   if (view === "month") renderMonth();
+  if (view === "compare") renderYtdCompare();
   if (view === "settings") { editing = null; renderSettings(); }
 }
 
@@ -943,6 +1153,9 @@ function applySetupLink() {
 
 function wire() {
   document.querySelectorAll(".tab").forEach((b) => b.onclick = () => show(b.dataset.view));
+  $("ytdBaselineFile").onchange = (e) => takeYtdBaseline(e.target.files[0]);
+  $("ytdDailyFiles").onchange = (e) => takeYtdDaily(e.target.files);
+  $("ytdDate").onchange = () => renderYtdCompare($("ytdDate").value);
   const drop = $("drop");
   $("file").onchange = (e) => takeFile(e.target.files[0]);
   ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));

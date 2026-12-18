@@ -111,6 +111,14 @@ label.field input { width: 60%; }
 .filters .dbbSearch { flex: 1; min-width: 160px; }
 .dbbCount { margin-left: auto; }
 .dbbList .empty button { margin: 0 4px; padding: 4px 10px; }
+.ytd-upload { max-width: 700px; }
+.ytd-upload .field { justify-content: flex-start; flex-wrap: wrap; }
+.ytd-upload input[type=file] { max-width: 100%; }
+.ytd-brands { min-width: 1000px; }
+.ytd-up { color: var(--ok); font-weight: 700; }
+.ytd-down { color: var(--bad); font-weight: 700; }
+.ytd-flat { color: var(--muted); }
+.ytd-subhead th { background: var(--light); color: var(--navy); text-align: left; }
 .help ul { margin: 0; padding-left: 18px; line-height: 1.6; }
 .filters label.inline input { width: auto; }
 .tbl.targets td, .tbl.targets th { padding: 6px 7px; }

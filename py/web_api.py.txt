@@ -81,6 +81,103 @@ def file_dates(src):
     return sorted({r["_date"].isoformat() for t in tabs for r in t["rows"] if r["_date"]})
 
 
+def ytd_daily(src, extras=None):
+    """Stream daily distributor metrics for private, browser-local year-to-date comparisons."""
+    extras = extras or {}
+    channels = {"General Trade-Retail", "General Trade-Wholesale"}
+    if extras.get("selective") in (True, "true", "1", 1):
+        channels.add("General Trade-Selective")
+    value_only = {"Super Stockist"} if extras.get("ss", True) not in (False, "false", "0", 0) else set()
+    bill_min = int(_target(extras.get("bill_min")) or 9)
+    needed = {"Partner Account", "Date", "Purchase Point", "Purchase Point Code", "PSR Name",
+              "Channel", "CLP", "Brand"}
+    days = defaultdict(lambda: defaultdict(lambda: {
+        "sales": 0.0, "tlsd": 0, "outlets": set(), "bill": 0,
+        "brands": defaultdict(float), "focus_tlsd": 0, "focus_outlets": set(), "focus_bill": 0,
+    }))
+    bills = defaultdict(set)
+    focus_bills = defaultdict(set)
+    partner_names = set()
+    min_date = max_date = None
+    records = 0
+    wb = B.openpyxl.load_workbook(src, data_only=True, read_only=True)
+    try:
+        for ws in wb.worksheets:
+            rows = ws.iter_rows(values_only=True)
+            try:
+                header = [B.norm(h) for h in next(rows)]
+            except StopIteration:
+                continue
+            idx = {name: i for i, name in enumerate(header) if name}
+            if not needed.issubset(idx):
+                continue
+            for row in rows:
+                if not row or all(value is None for value in row[:len(header)]):
+                    continue
+                get = lambda name: row[idx[name]] if idx[name] < len(row) else None
+                date = B.to_date(get("Date"))
+                if not date:
+                    continue
+                partner = B.norm(get("Partner Account")) or ws.title
+                partner_names.add(partner)
+                channel = B.norm(get("Channel"))
+                if channel not in channels | value_only:
+                    continue
+                day = days[date.isoformat()][partner]
+                amount = float(get("CLP") or 0)
+                day["sales"] += amount
+                records += 1
+                min_date = min(min_date, date) if min_date else date
+                max_date = max(max_date, date) if max_date else date
+                if channel not in channels:
+                    continue
+                day["tlsd"] += 1
+                outlet = B.norm(get("Purchase Point")) or B.norm(get("Purchase Point Code"))
+                psr = B.norm(get("PSR Name"))
+                if outlet:
+                    day["outlets"].add(outlet)
+                    bills[(date.isoformat(), partner, psr)].add(outlet)
+                brand = B.norm(get("Brand")) or "(blank)"
+                day["brands"][brand] += amount
+                if brand.casefold() == "tlsd eco billcut".casefold():
+                    day["focus_tlsd"] += 1
+                    if outlet:
+                        day["focus_outlets"].add(outlet)
+                        focus_bills[(date.isoformat(), partner, psr)].add(outlet)
+        for (date, partner, _psr), outlets in bills.items():
+            if len(outlets) >= bill_min:
+                days[date][partner]["bill"] += 1
+        for (date, partner, _psr), outlets in focus_bills.items():
+            if len(outlets) >= bill_min:
+                days[date][partner]["focus_bill"] += 1
+    finally:
+        wb.close()
+    if not records:
+        raise ValueError("No matching dated distributor sales rows found in this workbook.")
+    result = {}
+    for date, by_partner in days.items():
+        result[date] = {}
+        for partner, values in by_partner.items():
+            result[date][partner] = {
+                "sales": round(values["sales"], 2),
+                "tlsd": values["tlsd"],
+                "outlets": sorted(values["outlets"]),
+                "bill": values["bill"],
+                "brands": {name: round(amount, 2) for name, amount in values["brands"].items()},
+                "focus_tlsd": values["focus_tlsd"],
+                "focus_outlets": sorted(values["focus_outlets"]),
+                "focus_bill": values["focus_bill"],
+            }
+    return {
+        "min_date": min_date.isoformat(),
+        "max_date": max_date.isoformat(),
+        "partners": sorted(partner_names),
+        "bill_min": bill_min,
+        "records": records,
+        "days": result,
+    }
+
+
 # salesman target table: (block key in the targets, key in a salesman row, key in the area total)
 TARGET_BLOCKS = [("sec", "mtd", "MTD"), ("dbb1", "dbb1", "DBB1"), ("dbb2", "dbb2", "DBB2"),
                  ("tlsd", "tlsd", "TLSD"), ("eco", "eco", "ECO"), ("bill", "bill", "BILL")]
