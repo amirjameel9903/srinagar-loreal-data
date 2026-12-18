@@ -670,7 +670,12 @@ function metricTableHtml(previous, current, partners, totalLabel, metric) {
   const values = partners.map((p) => [p, metricValue(previous[p], metric), metricValue(current[p], metric)]);
   values.push([`All ${partners.length} (${totalLabel})`,
     values.reduce((n, r) => n + r[1], 0), values.reduce((n, r) => n + r[2], 0)]);
-  let html = `<tr><th>Distributor</th><th>2026 YTD</th><th>2027 YTD</th><th>Change</th><th>Change %</th></tr>`;
+  const label = metric === "Sales" ? "CLP"
+    : metric === "FOCUS_TLSD" ? "TLSD"
+      : metric === "FOCUS_ECO" ? "ECO"
+        : metric === "FOCUS_BILL" ? "bill cut"
+          : metric;
+  let html = `<tr><th>Distributor</th><th>2026 YTD ${label}</th><th>2027 YTD ${label}</th><th>Change</th><th>Change %</th></tr>`;
   for (const [name, before, now] of values) {
     const change = now - before, pct = before ? `${(change / Math.abs(before) * 100).toFixed(1)}%` : (now ? "New" : "—");
     const cls = change > 0 ? "ytd-up" : change < 0 ? "ytd-down" : "ytd-flat";
@@ -678,6 +683,20 @@ function metricTableHtml(previous, current, partners, totalLabel, metric) {
       `<td>${fmt(before)}</td><td>${fmt(now)}</td><td class="${cls}">${change > 0 ? "+" : ""}${fmt(change)}</td><td class="${cls}">${pct}</td></tr>`;
   }
   return html;
+}
+function ytdSummaryHtml(previous, current, priorEnd, currentEnd) {
+  const before = Object.values(previous).reduce((n, d) => n + d.sales, 0);
+  const now = Object.values(current).reduce((n, d) => n + d.sales, 0);
+  const change = now - before;
+  const pct = before ? (change / Math.abs(before) * 100) : (now ? null : 0);
+  const cls = change > 0 ? "ytd-up" : change < 0 ? "ytd-down" : "ytd-flat";
+  return [
+    ["2026 CLP YTD", inr(before), `1 Jan–${dayLabel(priorEnd)}`],
+    ["2027 CLP YTD", inr(now), `1 Jan–${dayLabel(currentEnd)}`],
+    ["CLP change", `${change > 0 ? "+" : ""}${inr(change)}`, "Compared till matching date"],
+    ["Growth", pct === null ? "New" : `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`, "2027 vs 2026"],
+  ].map(([label, value, detail]) => `<div class="ytd-summary-card"><span>${esc(label)}</span>` +
+    `<strong class="${label === "CLP change" ? cls : ""}">${value}</strong><small class="muted">${esc(detail)}</small></div>`).join("");
 }
 function monthlySalesTable(previous, current, priorEnd, currentEnd) {
   const priorMonthEnd = priorEnd.slice(0, 7), currentMonthEnd = currentEnd.slice(0, 7);
@@ -692,7 +711,7 @@ function monthlySalesTable(previous, current, priorEnd, currentEnd) {
     const prevSales = Object.values(prevMonth).reduce((n, d) => n + d.sales, 0);
     rows.push([`${monthName(`2027-${mm}`)}`, prevSales, curSales]);
   }
-  return `<tr><th>Month</th><th>2026 YTD sales</th><th>2027 YTD sales</th><th>Change</th></tr>` +
+  return `<tr><th>Month</th><th>2026 YTD CLP</th><th>2027 YTD CLP</th><th>Change</th></tr>` +
     rows.map(([month, before, now]) => `<tr><td class="left">${esc(month)}</td><td>${inr(before)}</td><td>${inr(now)}</td>` +
       `<td class="${now >= before ? "ytd-up" : "ytd-down"}">${now > before ? "+" : ""}${inr(now - before)}</td></tr>`).join("");
 }
@@ -739,6 +758,7 @@ function renderYtdCompare(chosen) {
   const currentEnd = `2027-${priorEnd.slice(5)}`;
   const previous = ytdAggregate(baseline, 2026, priorEnd);
   const now = ytdAggregate(current, 2027, currentEnd);
+  $("ytdSummary").innerHTML = ytdSummaryHtml(previous, now, priorEnd, currentEnd);
   const knownPartners = new Set([
     ...(baseline.partners || []), ...((current && current.partners) || []),
     ...Object.keys(previous), ...Object.keys(now),
