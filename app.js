@@ -698,6 +698,40 @@ function ytdSummaryHtml(previous, current, priorEnd, currentEnd) {
   ].map(([label, value, detail]) => `<div class="ytd-summary-card"><span>${esc(label)}</span>` +
     `<strong class="${label === "CLP change" ? cls : ""}">${value}</strong><small class="muted">${esc(detail)}</small></div>`).join("");
 }
+function ytdPendingTable(headers, columns, message) {
+  return `<tr>${headers.map((header) => `<th>${esc(header)}</th>`).join("")}</tr>` +
+    `<tr><td class="left muted" colspan="${columns}">${esc(message)}</td></tr>`;
+}
+function renderYtdPending() {
+  $("ytdSummary").innerHTML = [
+    ["2026 CLP YTD", "—", "Baseline loaded"],
+    ["2027 CLP YTD", "—", "Waiting for daily uploads"],
+    ["CLP change", "—", "Available after first upload"],
+    ["Growth", "—", "Available after first upload"],
+  ].map(([label, value, detail]) => `<div class="ytd-summary-card"><span>${label}</span>` +
+    `<strong>${value}</strong><small class="muted">${detail}</small></div>`).join("");
+  $("ytdSalesTable").innerHTML = ytdPendingTable(
+    ["Distributor", "2026 YTD CLP", "2027 YTD CLP", "Change", "Change %"], 5,
+    "Upload 2027 daily workbooks to populate the CLP comparison.",
+  );
+  $("ytdTrendTable").innerHTML = ytdPendingTable(
+    ["Month", "2026 YTD CLP", "2027 YTD CLP", "Change"], 4,
+    "The cumulative trend will appear when 2027 data is available.",
+  );
+  const activityHeaders = ["Measure", "2026 YTD", "2027 YTD", "Growth / degrowth"];
+  const activityRows = ["TLSD", "ECO", "Bill cut"].map((metric) =>
+    `<tr><td class="left">${metric}</td><td>—</td><td>—</td><td>—</td></tr>`).join("");
+  $("ytdActivityTable").innerHTML = `<tr>${activityHeaders.map((h) => `<th>${h}</th>`).join("")}</tr>` + activityRows;
+  $("ytdFocusTable").innerHTML = `<tr>${activityHeaders.map((h) => `<th>${h}</th>`).join("")}</tr>` + activityRows;
+  const brandHeaders = ["Brand", "2026 CLP", "2027 CLP", "Change", "Change %"];
+  $("ytdGrowthTable").innerHTML = ytdPendingTable(brandHeaders, 5, "Top 20 growing brands will appear after the first 2027 upload.");
+  $("ytdDeclineTable").innerHTML = ytdPendingTable(brandHeaders, 5, "Top 20 declining brands will appear after the first 2027 upload.");
+  $("ytdDate").innerHTML = `<option value="">Upload 2027 data first</option>`;
+  $("ytdDate").disabled = true;
+  $("ytdNotice").textContent = "Dashboard ready. Upload 2027 daily workbooks to show CLP, brand, TLSD, ECO and bill-cut comparisons.";
+  $("ytdNotice").classList.remove("hidden");
+  $("ytdResult").classList.remove("hidden");
+}
 function monthlySalesTable(previous, current, priorEnd, currentEnd) {
   const priorMonthEnd = priorEnd.slice(0, 7), currentMonthEnd = currentEnd.slice(0, 7);
   const rows = [];
@@ -746,11 +780,16 @@ function renderYtdCompare(chosen) {
   $("ytdCurrentStatus").textContent = savedDates.length
     ? `2027 data saved locally: ${savedDates.length} date${savedDates.length === 1 ? "" : "s"}, through ${savedDates[savedDates.length - 1]}.`
     : "No 2027 daily data saved.";
-  if (!baseline || !savedDates.length) {
+  if (!baseline) {
     $("ytdResult").classList.add("hidden");
     $("ytdNotice").classList.add("hidden");
     return;
   }
+  if (!savedDates.length) {
+    renderYtdPending();
+    return;
+  }
+  $("ytdDate").disabled = false;
   const dateSel = $("ytdDate"), selected = chosen || (savedDates.includes(dateSel.value) ? dateSel.value : savedDates[savedDates.length - 1]);
   dateSel.innerHTML = savedDates.slice().reverse().map((d) => `<option value="${d}" ${d === selected ? "selected" : ""}>${dayLabel(d)} ${d.slice(0, 4)}</option>`).join("");
   const requestedPriorEnd = `2026-${selected.slice(5)}`;
