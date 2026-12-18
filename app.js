@@ -580,6 +580,31 @@ async function takeYtdBaseline(file) {
     ytdError(`Could not process the 2026 baseline: ${e.message}`);
   } finally { $("ytdBaselineFile").value = ""; }
 }
+async function loadBundledYtdBaseline() {
+  if (YTD.baseline) {
+    renderYtdCompare();
+    return;
+  }
+  clearYtdError();
+  $("ytdBaselineStatus").textContent = "Loading bundled 2026 baseline…";
+  try {
+    const response = await fetch("CombinedSalesData_2026_Jan-Nov_Consolidated.xlsx");
+    if (!response.ok) throw new Error(`Could not load bundled workbook (${response.status})`);
+    const buffer = await response.arrayBuffer();
+    const data = await parseYtdWorkbook(
+      { name: "CombinedSalesData_2026_Jan-Nov_Consolidated.xlsx", arrayBuffer: () => Promise.resolve(buffer) },
+      "/home/pyodide/ytd-bundled-baseline.xlsx",
+    );
+    if (!data.min_date.startsWith("2026-") || !data.max_date.startsWith("2026-"))
+      throw new Error("The bundled baseline workbook must contain 2026 sales only.");
+    saveYtd({ ...YTD, baseline: data });
+    $("ytdBaselineStatus").textContent = `2026 baseline loaded: ${data.min_date} to ${data.max_date}.`;
+    renderYtdCompare();
+  } catch (e) {
+    $("ytdBaselineStatus").textContent = "Bundled 2026 baseline unavailable.";
+    ytdError(`Could not load the bundled 2026 baseline: ${e.message}`);
+  }
+}
 async function takeYtdDaily(files) {
   if (!files || !files.length) return;
   clearYtdError();
@@ -1318,4 +1343,5 @@ fetch("products.json").then((r) => r.json()).then((j) => {
 }).catch(() => {});
 $("hqLabel").textContent = settingsFor(localDay().slice(0, 7)).hq;
 S.ready = initPy().catch((e) => { console.error(e); setStatus("Could not start Python. Check the internet and reload.", "err"); throw e; });
+S.ready.then(loadBundledYtdBaseline).catch(() => {});
 initDb();
