@@ -5,10 +5,8 @@ const distributorLabels = {
   "SEHAR AGENCIES": "Sehar Agencies",
   "MONACO AGENCIES": "Monaco Agencies",
 };
-const pageSize = 25;
 let records = [];
 let selectedDistributor = "ALL";
-let page = 1;
 let pythonReady;
 const $ = (id) => document.getElementById(id);
 const amount = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -113,26 +111,31 @@ function renderTable() {
   const query = $("search").value.trim().toLowerCase();
   const sort = $("sort").value;
   const rows = selectedRows().filter((row) => !query || `${row.db} ${row.retailer}`.toLowerCase().includes(query));
+  const distributorOrder = ["S.M. SADIQ AND CO.", "SEHAR AGENCIES", "MONACO AGENCIES"];
   rows.sort((a, b) => {
+    if (selectedDistributor === "ALL") {
+      const distributorDifference = distributorOrder.indexOf(a.distributor) - distributorOrder.indexOf(b.distributor);
+      if (distributorDifference !== 0) return distributorDifference;
+    }
     if (sort === "ach-desc") return b.achieved - a.achieved;
     if (sort === "pct-asc") return a.percent - b.percent;
     if (sort === "name-asc") return a.retailer.localeCompare(b.retailer);
     return b.target - a.target;
   });
-  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  page = Math.min(page, pages);
-  const start = (page - 1) * pageSize;
-  const visible = rows.slice(start, start + pageSize);
-  $("retailerRows").innerHTML = visible.length ? visible.map((row) => {
+  let previousDistributor = null;
+  $("retailerRows").innerHTML = rows.length ? rows.map((row) => {
+    let heading = "";
+    if (selectedDistributor === "ALL" && row.distributor !== previousDistributor) {
+      previousDistributor = row.distributor;
+      const title = distributorLabels[row.distributor] || row.distributor || "Other retailers";
+      heading = `<tr class="distributor-heading"><td colspan="6">${escapeHtml(title)}</td></tr>`;
+    }
     const status = row.percent >= 100 ? "good" : row.percent >= 50 ? "mid" : "low";
-    return `<tr><td>${escapeHtml(row.db)}</td><td class="retailer" title="${escapeHtml(row.retailer)}">${escapeHtml(row.retailer)}</td>
+    return `${heading}<tr><td>${escapeHtml(row.db)}</td><td class="retailer" title="${escapeHtml(row.retailer)}">${escapeHtml(row.retailer)}</td>
       <td class="num">${amount(row.target)}</td><td class="num">${amount(row.achieved)}</td>
       <td class="num percent ${status}">${row.percent.toFixed(0)}%</td><td class="num">${row.pending ? amount(row.pending) : "—"}</td></tr>`;
   }).join("") : `<tr><td class="empty-row" colspan="6">${records.length ? "No retailers match this filter." : "Upload the Excel or CSV report to show retailer details."}</td></tr>`;
-  $("rowCount").textContent = rows.length ? `Showing ${start + 1}–${Math.min(start + pageSize, rows.length)} of ${rows.length} rows` : "No matching retailers";
-  $("pageLabel").textContent = `Page ${page} of ${pages}`;
-  $("previous").disabled = page <= 1;
-  $("next").disabled = page >= pages;
+  $("rowCount").textContent = `${rows.length} retailer${rows.length === 1 ? "" : "s"} shown`;
   $("tableTitle").textContent = selectedDistributor === "ALL" ? "All retailers" : distributorLabels[selectedDistributor];
 }
 
@@ -149,13 +152,10 @@ function render() {
 
 document.querySelectorAll(".distributor-tab").forEach((tab) => tab.addEventListener("click", () => {
   selectedDistributor = tab.dataset.distributor;
-  page = 1;
   render();
 }));
-$("search").addEventListener("input", () => { page = 1; renderTable(); });
-$("sort").addEventListener("change", () => { page = 1; renderTable(); });
-$("previous").addEventListener("click", () => { page--; renderTable(); });
-$("next").addEventListener("click", () => { page++; renderTable(); });
+$("search").addEventListener("input", renderTable);
+$("sort").addEventListener("change", renderTable);
 $("reportFile").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -164,7 +164,6 @@ $("reportFile").addEventListener("change", async (event) => {
       ? await parseExcelReport(file)
       : parseReport(await file.text());
     selectedDistributor = "ALL";
-    page = 1;
     $("error").hidden = true;
     $("uploadNote").hidden = true;
     $("exportButton").disabled = false;
