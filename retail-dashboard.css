@@ -34,22 +34,9 @@ main { max-width: 1240px; margin: auto; padding: 20px 24px 36px; }
 .metrics article strong { display: block; margin: 5px 0 2px; color: var(--navy); font-size: 23px; }
 .metrics article:last-child strong { color: var(--green); }
 .panel { margin-bottom: 12px; overflow: hidden; }
-.chart-panel { padding: 17px 19px 13px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 15px; }
 .overline { color: #7d8798; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
 h2 { color: var(--navy); margin: 3px 0 0; font-size: 15px; }
-.legend { display: flex; gap: 15px; color: var(--muted); font-size: 10px; }
-.legend span { display: flex; align-items: center; gap: 5px; }
-.legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-.target-dot { background: #d3dced; }
-.achieved-dot { background: #5578bd; }
-.chart { min-height: 160px; display: flex; align-items: flex-end; justify-content: space-around; gap: 22px; padding: 18px 22px 4px; }
-.chart-group { display: grid; grid-template-columns: 38px 38px; gap: 5px; align-items: end; justify-items: center; height: 132px; position: relative; }
-.chart-bar { width: 28px; min-height: 2px; border-radius: 4px 4px 0 0; }
-.chart-bar.target { background: #d3dced; }
-.chart-bar.achieved { background: #5578bd; }
-.chart-label { position: absolute; top: calc(100% + 6px); color: var(--muted); font-size: 10px; white-space: nowrap; }
-.empty-chart { align-self: center; margin: auto; color: var(--muted); font-size: 12px; }
 .table-panel { padding-top: 16px; }
 .table-heading { padding: 0 18px 12px; }
 .filters { display: flex; gap: 8px; }

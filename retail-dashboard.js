@@ -99,30 +99,14 @@ function renderTabs() {
 function renderMetrics(rows) {
   const target = rows.reduce((sum, row) => sum + row.target, 0);
   const achieved = rows.reduce((sum, row) => sum + row.achieved, 0);
-  const retailers = new Set(rows.map((row) => row.retailer.toLowerCase().trim())).size;
-  $("retailerTotal").textContent = amount(retailers);
+  const accountKey = (row) => `${row.db.toLowerCase().trim()}|${row.retailer.toLowerCase().trim()}`;
+  const retailers = new Set(rows.map(accountKey));
+  const achievedRetailers = new Set(rows.filter((row) => row.percent >= 100).map(accountKey));
+  $("retailerTotal").textContent = amount(retailers.size);
   $("targetTotal").textContent = amount(target);
   $("achievedTotal").textContent = amount(achieved);
-  $("achievementPercent").textContent = `${target ? (achieved / target * 100).toFixed(1) : "0.0"}%`;
-}
-
-function renderChart() {
-  const distributors = ["S.M. SADIQ AND CO.", "SEHAR AGENCIES", "MONACO AGENCIES"];
-  const rows = selectedDistributor === "ALL" ? records : records.filter((row) => row.distributor === selectedDistributor);
-  const groups = distributors.filter((name) => selectedDistributor === "ALL" || name === selectedDistributor)
-    .map((name) => ({
-      name,
-      target: rows.filter((row) => row.distributor === name).reduce((sum, row) => sum + row.target, 0),
-      achieved: rows.filter((row) => row.distributor === name).reduce((sum, row) => sum + row.achieved, 0),
-    }));
-  const max = Math.max(1, ...groups.flatMap((group) => [group.target, group.achieved]));
-  $("chart").innerHTML = groups.length && rows.length
-    ? groups.map((group) => `<div class="chart-group" title="${distributorLabels[group.name]} · target ${amount(group.target)} · achieved ${amount(group.achieved)}">
-        <div class="chart-bar target" style="height:${Math.max(2, group.target / max * 100)}%"></div>
-        <div class="chart-bar achieved" style="height:${Math.max(2, group.achieved / max * 100)}%"></div>
-        <span class="chart-label">${distributorLabels[group.name]}</span>
-      </div>`).join("")
-    : '<p class="empty-chart">Upload your retailer report to see distributor performance.</p>';
+  $("achievedRetailers").textContent = `${amount(achievedRetailers.size)} / ${amount(retailers.size)}`;
+  $("retailerAchievementPercent").textContent = `${retailers.size ? (achievedRetailers.size / retailers.size * 100).toFixed(2) : "0.00"}%`;
 }
 
 function renderTable() {
@@ -160,7 +144,6 @@ function render() {
   const rows = selectedRows();
   renderTabs();
   renderMetrics(rows);
-  renderChart();
   renderTable();
 }
 
