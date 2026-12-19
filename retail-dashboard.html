@@ -14,14 +14,14 @@
       <p>Srinagar HQ · Retailer performance by distributor</p>
     </div>
     <div class="actions">
-      <label class="upload-button">Upload retailer Excel<input id="reportFile" type="file" accept=".xlsx,.csv,text/csv"></label>
+      <label class="upload-button">Upload achievement report<input id="reportFile" type="file" accept=".xlsx,.csv,text/csv"></label>
       <button id="exportButton" type="button" disabled>Export CSV</button>
     </div>
   </header>
   <main>
     <section class="upload-note" id="uploadNote">
-      <strong>Load your retailer report</strong>
-      <span>Choose the Excel or CSV report with DB Name, Retailer Name, Target, ACH, Ach%, and Pending columns. Your file stays in this browser.</span>
+      <strong>Saved retailer list and targets</strong>
+      <span id="sourceMessage">Loading the saved program retailer list…</span>
     </section>
     <div id="error" class="error" role="alert" hidden></div>
     <section class="distributor-tabs" aria-label="Distributor views">
@@ -52,7 +52,7 @@
       <div class="table-scroll">
         <table>
           <thead><tr><th>DB Name</th><th>Retailer Name</th><th class="num">Target</th><th class="num">ACH</th><th class="num">Ach%</th><th class="num">Pending</th></tr></thead>
-          <tbody id="retailerRows"><tr><td class="empty-row" colspan="6">Upload the Excel or CSV report to show retailer details.</td></tr></tbody>
+          <tbody id="retailerRows"><tr><td class="empty-row" colspan="6">Loading the saved retailer list…</td></tr></tbody>
         </table>
       </div>
       <div class="table-footer"><span id="rowCount">No report loaded</span></div>

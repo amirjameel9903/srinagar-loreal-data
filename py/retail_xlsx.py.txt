@@ -21,7 +21,7 @@ def _number(value):
         return 0
 
 
-def read_retail_report(path):
+def read_retail_report(path, require_target=False):
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         for sheet in workbook.worksheets:
@@ -49,7 +49,10 @@ def read_retail_report(path):
                          if header.startswith("ach") and "percent" not in header and "pct" not in header),
                         -1,
                     )
-                if min(db_index, retailer_index, target_index, achieved_index) < 0:
+                required = [db_index, retailer_index, achieved_index]
+                if require_target:
+                    required.append(target_index)
+                if min(required) < 0:
                     if row_number < 20:
                         continue
                     break
@@ -65,12 +68,16 @@ def read_retail_report(path):
                     retailer = values[retailer_index] if retailer_index < len(values) else ""
                     if not retailer:
                         continue
-                    target = _number(values[target_index] if target_index < len(values) else 0)
+                    target = (
+                        _number(values[target_index] if target_index < len(values) else 0)
+                        if target_index >= 0
+                        else None
+                    )
                     achieved = _number(values[achieved_index] if achieved_index < len(values) else 0)
                     pending = (
                         _number(values[pending_index] if pending_index < len(values) else 0)
                         if pending_index >= 0
-                        else max(target - achieved, 0)
+                        else None
                     )
                     output.append({
                         "db": str(db or ""),
@@ -82,6 +89,6 @@ def read_retail_report(path):
                 if not output:
                     raise ValueError("The Excel sheet has the expected headers but no retailer rows.")
                 return json.dumps(output)
-        raise ValueError("Could not find DB Name, Retailer Name, Target, and ACH columns in this workbook.")
+        raise ValueError("Could not find DB Name, Retailer Name, and ACH columns in this workbook.")
     finally:
         workbook.close()

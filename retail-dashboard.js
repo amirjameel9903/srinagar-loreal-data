@@ -6,8 +6,11 @@ const distributorLabels = {
   "MONACO AGENCIES": "Monaco Agencies",
 };
 let records = [];
+let baseRecords = [];
 let selectedDistributor = "ALL";
 let pythonReady;
+let savedRosterReady;
+const achievementStorageKey = "srinagar-retail-achievements.v1";
 const $ = (id) => document.getElementById(id);
 const amount = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const normalized = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -52,19 +55,19 @@ function parseReport(text) {
   const targetIndex = indexOf(["asmdec", "target"]);
   const achievedIndex = indexOf(["ach"]);
   const pendingIndex = headers.findIndex((header) => header === "pending" || header === "pendingamount");
-  if ([dbIndex, retailerIndex, targetIndex, achievedIndex].some((index) => index < 0)) {
-    throw new Error("Required columns not found. Include DB Name, Retailer Name, Target, and ACH.");
+  if ([dbIndex, retailerIndex, achievedIndex].some((index) => index < 0)) {
+    throw new Error("Required columns not found. Include DB Name, Retailer Name, and ACH.");
   }
   const parsed = lines.slice(1).map((line, index) => {
     const cells = parseCsvLine(line);
     const db = cells[dbIndex] || "";
     const retailer = cells[retailerIndex] || "";
-    const target = Number(String(cells[targetIndex] || "0").replace(/,/g, "").replace(/[^\d.-]/g, ""));
+    const target = targetIndex < 0 ? null : Number(String(cells[targetIndex] || "0").replace(/,/g, "").replace(/[^\d.-]/g, ""));
     const achieved = Number(String(cells[achievedIndex] || "0").replace(/,/g, "").replace(/[^\d.-]/g, ""));
-    const pending = pendingIndex < 0
-      ? Math.max(target - achieved, 0)
+    const pending = pendingIndex < 0 || !cells[pendingIndex]
+      ? (target == null ? null : Math.max(target - achieved, 0))
       : Number(String(cells[pendingIndex] || "0").replace(/,/g, "").replace(/[^\d.-]/g, ""));
-    if (!retailer || !Number.isFinite(target) || !Number.isFinite(achieved)) return null;
+    if (!retailer || (target != null && !Number.isFinite(target)) || !Number.isFinite(achieved)) return null;
     return {
       id: index,
       db,
@@ -72,7 +75,7 @@ function parseReport(text) {
       target,
       achieved,
       pending,
-      percent: target > 0 ? achieved / target * 100 : 0,
+      percent: target > 0 ? achieved / target * 100 : null,
       distributor: distributorForDb(db),
     };
   }).filter(Boolean);
@@ -82,6 +85,52 @@ function parseReport(text) {
 
 function selectedRows() {
   return records.filter((row) => selectedDistributor === "ALL" || row.distributor === selectedDistributor);
+}
+
+function accountKey(row) {
+  const distributor = distributorForDb(row.db) || normalized(row.db);
+  return `${distributor}|${normalized(row.retailer)}`;
+}
+
+function withAchievement(base, update) {
+  const achieved = update ? update.achieved : base.achieved;
+  return {
+    ...base,
+    achieved,
+    percent: base.target > 0 ? achieved / base.target * 100 : 0,
+    pending: update && update.pending != null
+      ? update.pending
+      : update
+        ? Math.max(base.target - achieved, 0)
+        : base.pending,
+  };
+}
+
+function storedAchievementUpdates() {
+  try {
+    return JSON.parse(localStorage.getItem(achievementStorageKey) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function updateAchievements(reportRows, fileName) {
+  const report = new Map(reportRows.map((row) => [accountKey(row), row]));
+  const matched = baseRecords.filter((row) => report.has(accountKey(row))).length;
+  if (!matched) {
+    throw new Error("No retailer names in this report match the saved Srinagar retailer list.");
+  }
+  records = baseRecords.map((base) => withAchievement(
+    base,
+    report.get(accountKey(base)) || { achieved: 0, pending: null }
+  ));
+  const values = Object.fromEntries(records.map((row) => [accountKey(row), { achieved: row.achieved, pending: row.pending }]));
+  try {
+    localStorage.setItem(achievementStorageKey, JSON.stringify({ fileName, values }));
+    $("sourceMessage").textContent = `Retailer list and targets are unchanged. Achievement refreshed from ${fileName} and saved in this browser.`;
+  } catch {
+    $("sourceMessage").textContent = `Achievement refreshed from ${fileName}, but this browser could not save the update; re-upload it after reopening.`;
+  }
 }
 
 function renderTabs() {
@@ -160,17 +209,20 @@ $("reportFile").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
   try {
-    records = /\.xlsx$/i.test(file.name)
+    const reportRows = /\.xlsx$/i.test(file.name)
       ? await parseExcelReport(file)
       : parseReport(await file.text());
+    if (!await savedRosterReady) throw new Error("The saved retailer list is not available yet. Refresh the page and try again.");
+    updateAchievements(reportRows, file.name);
     selectedDistributor = "ALL";
     $("error").hidden = true;
-    $("uploadNote").hidden = true;
     $("exportButton").disabled = false;
     render();
   } catch (error) {
     $("error").textContent = error.message;
     $("error").hidden = false;
+  } finally {
+    event.target.value = "";
   }
 });
 $("exportButton").addEventListener("click", () => {
@@ -188,19 +240,22 @@ $("exportButton").addEventListener("click", () => {
 
 async function parseExcelReport(file) {
   if (!pythonReady) {
-    $("uploadNote").querySelector("span").textContent = "Loading the local Excel reader for your workbook…";
-    pythonReady = initializePython();
+    $("sourceMessage").textContent = "Loading the local Excel reader…";
+    pythonReady = initializePython().catch((error) => {
+      pythonReady = null;
+      throw error;
+    });
   }
   const py = await pythonReady;
   const bytes = new Uint8Array(await file.arrayBuffer());
   py.FS.writeFile("/home/pyodide/retail-report.xlsx", bytes);
   py.runPython("import sys, json\nsys.path.insert(0, '/home/pyodide/lib')\nsys.path.insert(0, '/home/pyodide')\nimport retail_xlsx");
-  return JSON.parse(py.runPython("retail_xlsx.read_retail_report('/home/pyodide/retail-report.xlsx')"))
+  return JSON.parse(py.runPython("retail_xlsx.read_retail_report('/home/pyodide/retail-report.xlsx', False)"))
     .map((row, id) => ({
       ...row,
       id,
-      percent: row.target > 0 ? row.achieved / row.target * 100 : 0,
-      distributor: distributorForDb(row.db),
+      percent: row.target > 0 ? row.achieved / row.target * 100 : null,
+      distributor: distributorForDb(row.db)
     }));
 }
 
@@ -224,4 +279,30 @@ async function initializePython() {
   return py;
 }
 
-render();
+async function loadSavedRetailers() {
+  try {
+    const response = await fetch("program-retail.json");
+    if (!response.ok) throw new Error("Could not load the saved program retailer file.");
+    baseRecords = (await response.json()).map((row, id) => ({
+      ...row,
+      id,
+      distributor: distributorForDb(row.db),
+    }));
+    if (!baseRecords.length) throw new Error("The saved program retailer file contains no retailer rows.");
+    const saved = storedAchievementUpdates();
+    records = baseRecords.map((row) => withAchievement(row, saved?.values?.[accountKey(row)]));
+    $("sourceMessage").textContent = saved
+      ? `${records.length} saved retailer accounts loaded. Achievement values restored from ${saved.fileName || "your last report"} in this browser.`
+      : `${records.length} saved retailer accounts loaded. Upload a report to refresh achievement; retailer names and targets stay fixed.`;
+    $("exportButton").disabled = false;
+    render();
+    return true;
+  } catch (error) {
+    $("sourceMessage").textContent = "The saved retailer list could not be loaded.";
+    $("error").textContent = error.message;
+    $("error").hidden = false;
+    return false;
+  }
+}
+
+savedRosterReady = loadSavedRetailers();
