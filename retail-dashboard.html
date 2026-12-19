@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Retail Target vs Achievement · Srinagar HQ</title>
+  <link rel="stylesheet" href="retail-dashboard.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <a class="back-link" href="index.html">← Daily Sales Summary</a>
+      <h1>Retail Target vs Achievement</h1>
+      <p>Srinagar HQ · Retailer performance by distributor</p>
+    </div>
+    <div class="actions">
+      <label class="upload-button">Upload retailer CSV<input id="csvFile" type="file" accept=".csv,text/csv"></label>
+      <button id="exportButton" type="button" disabled>Export CSV</button>
+    </div>
+  </header>
+  <main>
+    <section class="upload-note" id="uploadNote">
+      <strong>Load your retailer report</strong>
+      <span>Choose a CSV containing DB Name, Retailer Name, ASM target, and ACH columns. Your file stays in this browser.</span>
+    </section>
+    <div id="error" class="error" role="alert" hidden></div>
+    <section class="distributor-tabs" aria-label="Distributor views">
+      <button class="distributor-tab active" data-distributor="ALL" type="button">All Distributors <b id="countAll">0</b></button>
+      <button class="distributor-tab" data-distributor="S.M. SADIQ AND CO." type="button">S.M. Sadiq &amp; Co. <b id="countSms">0</b></button>
+      <button class="distributor-tab" data-distributor="SEHAR AGENCIES" type="button">Sehar Agencies <b id="countSehar">0</b></button>
+      <button class="distributor-tab" data-distributor="MONACO AGENCIES" type="button">Monaco Agencies <b id="countMonaco">0</b></button>
+    </section>
+    <section class="metrics">
+      <article><span>Total Retailers · Srinagar HQ</span><strong id="retailerTotal">0</strong><small>Unique retailer names</small></article>
+      <article><span>Total Target</span><strong id="targetTotal">0</strong><small>For selected distributor view</small></article>
+      <article><span>Total Achieved</span><strong id="achievedTotal">0</strong><small>For selected distributor view</small></article>
+      <article><span>Achievement %</span><strong id="achievementPercent">0%</strong><small>Achieved ÷ target</small></article>
+    </section>
+    <section class="panel chart-panel">
+      <div class="section-heading"><div><span class="overline">DISTRIBUTOR SUMMARY</span><h2>Target vs achieved</h2></div><div class="legend"><span><i class="target-dot"></i>Target</span><span><i class="achieved-dot"></i>Achieved</span></div></div>
+      <div class="chart" id="chart"><p class="empty-chart">Upload a retailer CSV to see distributor performance.</p></div>
+    </section>
+    <section class="panel table-panel">
+      <div class="section-heading table-heading">
+        <div><span class="overline">RETAILER DETAILS</span><h2 id="tableTitle">All retailers</h2></div>
+        <div class="filters">
+          <input id="search" type="search" placeholder="Search DB or retailer" aria-label="Search DB or retailer">
+          <select id="sort" aria-label="Sort retailers">
+            <option value="target-desc">Highest target</option>
+            <option value="ach-desc">Highest achievement</option>
+            <option value="pct-asc">Lowest achievement %</option>
+            <option value="name-asc">Retailer name A–Z</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>DB Name</th><th>Retailer Name</th><th class="num">ASM Target</th><th class="num">ACH</th><th class="num">Ach%</th><th class="num">Pending</th></tr></thead>
+          <tbody id="retailerRows"><tr><td class="empty-row" colspan="6">Upload the CSV report to show retailer details.</td></tr></tbody>
+        </table>
+      </div>
+      <div class="table-footer"><span id="rowCount">No report loaded</span><div><button id="previous" type="button" disabled>Previous</button><span id="pageLabel">Page 1 of 1</span><button id="next" type="button" disabled>Next</button></div></div>
+    </section>
+  </main>
+  <script src="retail-dashboard.js"></script>
+</body>
+</html>
