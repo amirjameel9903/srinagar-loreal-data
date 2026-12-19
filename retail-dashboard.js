@@ -127,9 +127,9 @@ function updateAchievements(reportRows, fileName) {
   const values = Object.fromEntries(records.map((row) => [accountKey(row), { achieved: row.achieved, pending: row.pending }]));
   try {
     localStorage.setItem(achievementStorageKey, JSON.stringify({ fileName, values }));
-    $("sourceMessage").textContent = `Retailer list and targets are unchanged. Achievement refreshed from ${fileName} and saved in this browser.`;
+    $("sourceMessage").textContent = `Achievement refreshed from ${fileName} and saved in this browser. Retailer names and targets are unchanged.`;
   } catch {
-    $("sourceMessage").textContent = `Achievement refreshed from ${fileName}, but this browser could not save the update; re-upload it after reopening.`;
+    $("sourceMessage").textContent = `Achievement refreshed from ${fileName}, but browser storage is unavailable; re-upload after reopening.`;
   }
 }
 
@@ -292,7 +292,7 @@ async function loadSavedRetailers() {
     const saved = storedAchievementUpdates();
     records = baseRecords.map((row) => withAchievement(row, saved?.values?.[accountKey(row)]));
     $("sourceMessage").textContent = saved
-      ? `${records.length} saved retailer accounts loaded. Achievement values restored from ${saved.fileName || "your last report"} in this browser.`
+      ? `${records.length} saved retailer accounts loaded. Achievements restored from ${saved.fileName || "your last report"} in this browser.`
       : `${records.length} saved retailer accounts loaded. Upload a report to refresh achievement; retailer names and targets stay fixed.`;
     $("exportButton").disabled = false;
     render();
