@@ -1,0 +1,87 @@
+import json
+import re
+from openpyxl import load_workbook
+
+
+def _key(value):
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
+
+def _number(value):
+    if value is None:
+        return 0
+    if isinstance(value, (int, float)):
+        return value
+    text = str(value).strip().replace(",", "")
+    if text in ("", "-"):
+        return 0
+    try:
+        return float(re.sub(r"[^\d.-]", "", text))
+    except ValueError:
+        return 0
+
+
+def read_retail_report(path):
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        for sheet in workbook.worksheets:
+            rows = sheet.iter_rows(values_only=True)
+            for row_number, row in enumerate(rows):
+                headers = [_key(value) for value in row]
+
+                def find(*aliases):
+                    return next(
+                        (index for index, header in enumerate(headers)
+                         if any(alias in header for alias in aliases)),
+                        -1,
+                    )
+
+                db_index = find("dbname")
+                retailer_index = find("retailername", "retailer")
+                target_index = find("asmdec", "target")
+                achieved_index = next(
+                    (index for index, header in enumerate(headers) if header == "ach"),
+                    -1,
+                )
+                if achieved_index < 0:
+                    achieved_index = next(
+                        (index for index, header in enumerate(headers)
+                         if header.startswith("ach") and "percent" not in header and "pct" not in header),
+                        -1,
+                    )
+                if min(db_index, retailer_index, target_index, achieved_index) < 0:
+                    if row_number < 20:
+                        continue
+                    break
+
+                pending_index = next(
+                    (index for index, header in enumerate(headers)
+                     if header in ("pending", "pendingamount")),
+                    -1,
+                )
+                output = []
+                for values in rows:
+                    db = values[db_index] if db_index < len(values) else ""
+                    retailer = values[retailer_index] if retailer_index < len(values) else ""
+                    if not retailer:
+                        continue
+                    target = _number(values[target_index] if target_index < len(values) else 0)
+                    achieved = _number(values[achieved_index] if achieved_index < len(values) else 0)
+                    pending = (
+                        _number(values[pending_index] if pending_index < len(values) else 0)
+                        if pending_index >= 0
+                        else max(target - achieved, 0)
+                    )
+                    output.append({
+                        "db": str(db or ""),
+                        "retailer": str(retailer),
+                        "target": target,
+                        "achieved": achieved,
+                        "pending": pending,
+                    })
+                if not output:
+                    raise ValueError("The Excel sheet has the expected headers but no retailer rows.")
+                return json.dumps(output)
+        raise ValueError("Could not find DB Name, Retailer Name, Target, and ACH columns in this workbook.")
+    finally:
+        workbook.close()
